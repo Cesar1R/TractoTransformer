@@ -12,32 +12,59 @@ from utils.common_utils import ras_to_voxel
 from tqdm import tqdm
 
 def resample_streamlines(subjects_directory, step_size_mm):
-    # Iterate through all subject directories in the given directory
-    for subject_name in tqdm(os.listdir(subjects_directory)):
-        subject_path = os.path.join(subjects_directory, subject_name)
-        tractography_folder = os.path.join(subject_path, "tractography")
-        resampled_tractography_folder = tractography_folder + "_resampled"
-
-        # Skip if resampled folder already exists
-        if os.path.exists(resampled_tractography_folder):
+    # Iterate through each split (trainset, validset, testset)
+    for split_name in os.listdir(subjects_directory):
+        split_path = os.path.join(subjects_directory, split_name)
+        if not os.path.isdir(split_path):
             continue
+            
+        # Iterate through subject directories within the split
+        for subject_name in tqdm(os.listdir(split_path)):
+            subject_path = os.path.join(split_path, subject_name)
+            if not os.path.isdir(subject_path):
+                continue
+                
+            tractography_folder = os.path.join(subject_path, "tractography")
+            resampled_tractography_folder = tractography_folder + "_resampled"
+            # print("Folder creado")
+            # Skip if resampled folder already exists
+            if os.path.exists(resampled_tractography_folder):
+                continue
 
-        os.makedirs(resampled_tractography_folder)
-        trk_files = [file for file in os.listdir(tractography_folder) if file.endswith(".trk")]
+            # Check if tractography folder exists
+            if not os.path.exists(tractography_folder):
+                print(f"WARNING: Tractography folder not found: {tractography_folder}")
+                continue
 
-        for trk_file in trk_files:
-            tractogram_file_path = os.path.join(tractography_folder, trk_file)
-            new_tractogram_file_path = os.path.join(resampled_tractography_folder, trk_file)
+            os.makedirs(resampled_tractography_folder)
+            trk_files = [file for file in os.listdir(tractography_folder) if file.endswith(".trk")]
 
-            # Run the streamline resampling command with the specified step size
-            subprocess.run([
-                "utils/streamline-resample-venv/bin/python",
-                "utils/data/scil_resample_streamlines.py",
-                tractogram_file_path,
-                new_tractogram_file_path,
-                "--step_size",
-                str(step_size_mm),
-            ])
+            for trk_file in trk_files:
+                tractogram_file_path = os.path.join(tractography_folder, trk_file)
+                new_tractogram_file_path = os.path.join(resampled_tractography_folder, trk_file)
+
+                # Buscar imagen de referencia (T1 o DWI)
+                # Buscar imagen de referencia
+                reference_img = os.path.join(subject_path, "anat", f"{subject_name}__T1w.nii.gz")
+                if not os.path.exists(reference_img):
+                    reference_img = os.path.join(subject_path, "dwi", f"{subject_name}__dwi.nii.gz")
+
+                cmd = [
+                    sys.executable,
+                    "utils/data/scil_resample_streamlines.py",
+                    tractogram_file_path,
+                    new_tractogram_file_path,
+                    "--step_size",
+                    str(step_size_mm),
+                    "--reference", reference_img
+                ]
+
+                # print(f"Ejecutando: {' '.join(cmd)}")
+                result = subprocess.run(cmd, capture_output=True, text=True)
+                # print(f"Return code: {result.returncode}")
+                if result.returncode != 0:
+                    print(f"STDERR: {result.stderr}")
+
 
 def determine_max_streamline_length(subjects_directory):
     max_streamline_length = 0
@@ -95,6 +122,8 @@ def prepare_subject_data(padded_streamline_bundles, bundles_streamline_lengths, 
 
 def process_data():
     print("Preprocess script beginning")
+
+    print("Estoy modificando el archivo correcto")
 
     # Get preprocess and relevant data args
     args = parse_args()
